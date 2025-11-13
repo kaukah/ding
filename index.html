@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Minute Ding</title>
+<style>
+  :root{color-scheme: dark;}
+  body{
+    background:#000;
+    color:#fff;
+    font-family:system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    min-height:100vh;
+    margin:0;
+    gap:18px;
+    flex-direction:column;
+  }
+  button{
+    background:#0b84ff;
+    color:#fff;
+    border:0;
+    padding:10px 18px;
+    border-radius:8px;
+    font-size:16px;
+    cursor:pointer;
+  }
+  button[disabled]{opacity:.5;cursor:default}
+  .meta{color:#aaa;font-size:13px;max-width:680px;text-align:center}
+</style>
+</head>
+<body>
+  <h1>Minute Ding</h1>
+  <button id="enableBtn">Enable Sound & Start</button>
+  <div class="meta">
+    Letakkan file <code>ding.mp3</code> di folder yang sama. Setelah tekan <strong>Enable Sound & Start</strong>,
+    halaman akan memainkan suara setiap awal menit (tepat tiap :00).
+  </div>
+
+<script>
+/*
+  Minute Ding
+  - Tempatkan ding.mp3 di folder yang sama.
+  - Browser biasanya memblokir autoplay; pengguna harus menekan tombol untuk "unlock" audio.
+  - Setelah tombol ditekan, script akan:
+    1) segera memutar satu kali (feedback)
+    2) menunggu sampai detik :00 berikutnya
+    3) lalu memutar setiap 60.000 ms (tiap menit pada detik :00)
+*/
+
+// Nama file audio (letakkan di repo GitHub di lokasi yang sama)
+const AUDIO_FILE = 'ding.mp3';
+
+// Elements
+const btn = document.getElementById('enableBtn');
+
+// State
+let audioEl = null;
+let ctx = null;
+let intervalId = null;
+let timeoutId = null;
+
+function createAudio() {
+  // Create HTMLAudioElement
+  audioEl = new Audio(AUDIO_FILE);
+  audioEl.preload = 'auto';
+  audioEl.crossOrigin = 'anonymous';
+  audioEl.volume = 1.0;
+  // For more reliable unlock on mobile/Chrome, create an AudioContext and connect the audio element
+  try {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ctx.createMediaElementSource(audioEl);
+    src.connect(ctx.destination);
+  } catch (e) {
+    // If AudioContext not available, fallback to direct audioEl.play()
+    ctx = null;
+  }
+}
+
+// Play sound once (returns promise)
+function playOnce() {
+  if (!audioEl) createAudio();
+  // Ensure context resumed
+  if (ctx && ctx.state === 'suspended') {
+    try { ctx.resume(); } catch(e) {}
+  }
+  return audioEl.play().catch(err => {
+    console.warn('Play blocked:', err);
+  });
+}
+
+// Schedule first tick to align on next :00 second then every 60000ms
+function scheduleTicks() {
+  // Clear previous timers if any
+  if (timeoutId) { clearTimeout(timeoutId); timeoutId = null; }
+  if (intervalId) { clearInterval(intervalId); intervalId = null; }
+
+  const now = new Date();
+  const ms = now.getMilliseconds();
+  const sec = now.getSeconds();
+  // milliseconds until next minute (when seconds === 0)
+  const untilNextMinute = ((60 - sec) * 1000) - ms;
+
+  // If we're exactly at :00 (untilNextMinute ~ 0), play immediately then schedule next in 60000ms
+  timeoutId = setTimeout(async () => {
+    await playOnce();
+    // schedule recurring every 60000 ms
+    intervalId = setInterval(() => {
+      playOnce();
+    }, 60 * 1000);
+  }, untilNextMinute + 10); // +10ms buffer to be sure
+}
+
+// Handler when user clicks enable
+btn.addEventListener('click', async () => {
+  btn.disabled = true;
+  btn.textContent = 'Starting…';
+
+  // create audio instance and unlock audio context
+  createAudio();
+
+  // try immediate play once for feedback
+  await playOnce();
+
+  // schedule minute-aligned ticks
+  scheduleTicks();
+
+  btn.textContent = 'Running — will ding on :00';
+});
+
+// Optional: re-schedule when visibility changes (some browsers throttle timers when tab hidden)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && intervalId === null) {
+    // re-create/resume if needed
+    if (audioEl && audioEl.paused === false) {
+      // already playing, nothing
+    } else {
+      // restart scheduling (won't auto-play without user gesture but scheduling uses setInterval)
+      scheduleTicks();
+    }
+  }
+});
+
+// Optional: allow user to stop (double click the header or same button while running)
+btn.addEventListener('dblclick', () => {
+  if (intervalId) { clearInterval(intervalId); intervalId = null; }
+  if (timeoutId) { clearTimeout(timeoutId); timeoutId = null; }
+  btn.disabled = false;
+  btn.textContent = 'Enable Sound & Start';
+});
+</script>
+</body>
+</html>
